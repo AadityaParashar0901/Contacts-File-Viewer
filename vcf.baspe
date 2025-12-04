@@ -1,0 +1,130 @@
+$Console:Only
+'$Dynamic
+DefLng A-Z
+If _CommandCount = 0 Then System
+Type Contact
+    As String Name
+    As String Telephone
+    As String Photo
+    As String Email
+End Type
+Dim Shared FileBuffer As String, FileBufferOffset As _Unsigned Long
+Dim As Contact Contacts(0), EmptyContact
+Y = CsrLin
+X = Pos(0) - 1
+
+Open Command$ For Binary As #1
+FileBuffer = String$(LOF(1), 0)
+Get #1, , FileBuffer
+
+Do Until FileBufferOffset = Len(FileBuffer)
+    L$ = GetNextLine$
+    __F1~& = InStr(L$, ";")
+    __F2~& = InStr(L$, ":")
+    If __F1~& > 0 And __F2~& > 0 Then
+        K$ = Left$(L$, _Min(__F1~&, __F2~&) - 1)
+    ElseIf __F1~& Then
+        K$ = Left$(L$, __F1~& - 1)
+    ElseIf __F2~& Then
+        K$ = Left$(L$, __F2~& - 1)
+    Else
+        K$ = L$
+    End If
+    Select Case K$
+        Case "BEGIN": NewContactID = NewContactID + 1
+            ReDim _Preserve Contacts(1 To NewContactID) As Contact
+            Contacts(NewContactID) = EmptyContact
+        Case "FN": If InStr(L$, "ENCODING") Then
+                K$ = Mid$(L$, InStr(L$, "ENCODING=QUOTED-PRINTABLE:") + 26)
+                I = 1
+                Do While I <= Len(K$)
+                    If Mid$(K$, I, 1) = "=" Then
+                        If I = Len(K$) Then
+                            L$ = GetNextLine$
+                            K$ = K$ + Mid$(L$, 2)
+                        End If
+                        I = I + 1
+                    Else
+                        Contacts(NewContactID).Name = Contacts(NewContactID).Name + Chr$(Val("&H" + Mid$(K$, I, 2)))
+                        I = I + 2
+                    End If
+                Loop
+            Else
+                Contacts(NewContactID).Name = OneSpace$(Mid$(L$, 4))
+            End If
+        Case "TEL":
+            If InStr(L$, "CUSTOM") Then
+                If InStr(L$, ":") = 0 Then
+                    L2$ = GetNextLine$
+                    L$ = L$ + L2$
+                End If
+                Contacts(NewContactID).Telephone = Contacts(NewContactID).Telephone + "Custom:" + OneSpace$(Mid$(L$, InStr(L$, ":") + 1)) + " "
+            ElseIf Left$(L$, 6) = "TEL;X-" Then
+                __F1~& = InStr(7, L$, ";")
+                Contacts(NewContactID).Telephone = Contacts(NewContactID).Telephone + "Custom(" + Mid$(L$, 7, _IIf(__F1~&, __F1~& - 7, InStr(L$, ":") - 7)) + "):" + OneSpace$(Mid$(L$, _InStrRev(L$, ":") + 1)) + " "
+            Else
+                Contacts(NewContactID).Telephone = Contacts(NewContactID).Telephone + StartCapital$(Mid$(L$, 5, InStr(L$, ":") - 4)) + OneSpace$(Mid$(L$, InStr(L$, ":") + 1)) + " "
+            End If
+        Case "EMAIL": If InStr(L$, "ENCODING") Then
+                K$ = Mid$(L$, InStr(L$, "ENCODING=QUOTED-PRINTABLE:") + 26)
+                I = 1
+                Do While I <= Len(K$)
+                    If Mid$(K$, I, 1) = "=" Then
+                        If I = Len(K$) Then
+                            L$ = GetNextLine$
+                            K$ = K$ + Mid$(L$, 2)
+                        End If
+                        I = I + 1
+                    Else
+                        Contacts(NewContactID).Name = Contacts(NewContactID).Name + Chr$(Val("&H" + Mid$(K$, I, 2)))
+                        I = I + 2
+                    End If
+                Loop
+            Else
+                Contacts(NewContactID).Email = Mid$(L$, 7)
+            End If
+        Case "PHOTO"
+        Case "VERSION", "N", "END"
+        Case Else
+    End Select
+Loop
+Open Command$ + ".txt" For Output As #2
+Close
+Print "Total Contacts: "; _ToStr$(NewContactID)
+Open Command$ + ".txt" For Binary As #1
+For I = 1 To NewContactID
+    O "Name: " + Contacts(I).Name
+    If Len(Contacts(I).Telephone) Then O "Telephone: " + Contacts(I).Telephone
+    If Len(Contacts(I).Email) Then O "Email: " + Contacts(I).Email
+    O ""
+Next I
+System
+Function OneSpace$ (__I$) Static
+    __L = 0
+    __T$ = String$(Len(__I$), 0)
+    For __I = 1 To Len(__I$)
+        __B~%% = Asc(__I$, __I)
+        If __B~%% = __LB~%% And __B~%% = 32 Then _Continue
+        __L = __L + 1
+        Asc(__T$, __L) = __B~%%
+        __LB~%% = __B~%%
+    Next __I
+    OneSpace$ = Left$(__T$, __L)
+End Function
+Function StartCapital$ (__I$) Static
+    StartCapital$ = UCase$(Left$(__I$, 1)) + LCase$(Mid$(__I$, 2))
+End Function
+Sub O (T$)
+    __T$ = T$ + Chr$(10)
+    Put #1, , __T$
+End Sub
+Function GetNextLine$ () Static
+    __I~& = InStr(FileBufferOffset, FileBuffer, MKI$(&H0A0D))
+    If __I~& Then
+        GetNextLine$ = Mid$(FileBuffer, FileBufferOffset, __I~& - FileBufferOffset)
+        FileBufferOffset = __I~& + 2
+    Else
+        GetNextLine$ = Mid$(FileBuffer, FileBufferOffset)
+        FileBufferOffset = Len(FileBuffer)
+    End If
+End Function
