@@ -124,15 +124,27 @@ Do
         End If
     End If
     Cls , -1
-    While _MouseInput: ScrollOffset& = _Clamp(1, ScrollOffset& + _MouseWheel, TotalContacts): Wend
+    LSearch$ = LCase$(Search$)
+    If Search$ = "" Then
+        SearchResult$ = EmptySearchResult$
+    Else
+        For __I& = 1 To 256
+            SearchOffset = SearchOffset + 1
+            If SearchOffset > TotalContacts Then Exit For
+            If InStr(LCase$(Contacts(SearchOffset).Name + Contacts(SearchOffset).Telephone + Contacts(SearchOffset).Email), LSearch$) Then
+                SearchResult$ = SearchResult$ + MKL$(SearchOffset)
+            End If
+        Next __I&
+        If SearchOffset <= TotalContacts Then _PrintString (0, 0), "Searching..." + _ToStr$(Int(100 * SearchOffset / TotalContacts)) + "%"
+    End If
+    While _MouseInput: ScrollOffset& = _Clamp(1, ScrollOffset& + _MouseWheel, _ShR(Len(SearchResult$), 2)): Wend
     __Y& = 20
     If _MouseButton(1) And _MouseY < 20 Then Export
     _PrintString ((_Width - _PrintWidth("Export")) / 2, 0), "Export"
     Line (0, 17)-(_Width - 1, 20), &HFFAFAFAF, BF
     TmpImage = 0
-    LSearch$ = LCase$(Search$)
-    For __J& = _Max(1, ScrollOffset&) To TotalContacts
-        __I& = CVL(Mid$(EmptySearchResult$, __J& * 4 - 3, 4))
+    For __J& = _Max(1, ScrollOffset&) To _ShR(Len(SearchResult$), 2)
+        __I& = CVL(Mid$(SearchResult$, __J& * 4 - 3, 4))
         If InStr(LCase$(Contacts(__I&).Name), LSearch$) = 0 And InStr(LCase$(Contacts(__I&).Telephone), LSearch$) = 0 And InStr(LCase$(Contacts(__I&).Email), LSearch$) = 0 Then _Continue
         __Y& = __Y& + 1
         __SY& = __Y&
@@ -167,8 +179,12 @@ Do
     Select Case __K&
         Case 8: Search$ = Left$(Search$, Len(Search$) - 1)
             ScrollOffset& = 1
+            SearchResult$ = ""
+            SearchOffset = 0
         Case 32 To 126: Search$ = Search$ + Chr$(__K&)
             ScrollOffset& = 1
+            SearchResult$ = ""
+            SearchOffset = 0
     End Select
     Cursor$ = _IIf(Timer(0.1) - Int(Timer(0.1)) >= 0.5, "_", " ")
     _PrintString (_Width - _Max(_PrintWidth(Search$ + Cursor$), 64), 0), Search$ + Cursor$
