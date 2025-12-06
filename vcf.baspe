@@ -1,4 +1,5 @@
-$Console:Only
+$Resize:On
+$Embed:'./JetBrainsMono-Regular.ttf','Font'
 '$Dynamic
 DefLng A-Z
 If _CommandCount = 0 Then System
@@ -6,16 +7,26 @@ Type Contact
     As String Name
     As String Telephone
     As String Photo
+    As Long PhotoHandle
     As String Email
 End Type
 Dim Shared FileBuffer As String, FileBufferOffset As _Unsigned Long
-Dim As Contact Contacts(0), EmptyContact
-Y = CsrLin
-X = Pos(0) - 1
+Dim Shared As Contact Contacts(0), EmptyContact
+Dim Shared As _Unsigned Long TotalContacts
 
-Open Command$ For Binary As #1
-FileBuffer = String$(LOF(1), 0)
-Get #1, , FileBuffer
+MainScreen& = _NewImage(640, 480, 32)
+Screen MainScreen&
+Do Until _ScreenExists: Loop
+While _Resize: Wend
+Color &HFF000000, -1
+Dim Shared As Long Font, SmallFont
+Font = _LoadFont(_Embedded$("Font"), 20, "MEMORY")
+SmallFont = _LoadFont(_Embedded$("Font"), 16, "MEMORY")
+
+FileBuffer = _ReadFile$(Command$)
+FileBufferOffset = 0
+
+_Title Command$
 
 Do Until FileBufferOffset = Len(FileBuffer)
     L$ = GetNextLine$
@@ -31,9 +42,9 @@ Do Until FileBufferOffset = Len(FileBuffer)
         K$ = L$
     End If
     Select Case K$
-        Case "BEGIN": NewContactID = NewContactID + 1
-            ReDim _Preserve Contacts(1 To NewContactID) As Contact
-            Contacts(NewContactID) = EmptyContact
+        Case "BEGIN": TotalContacts = TotalContacts + 1
+            ReDim _Preserve Contacts(1 To TotalContacts) As Contact
+            Contacts(TotalContacts) = EmptyContact
         Case "FN": If InStr(L$, "ENCODING") Then
                 K$ = Mid$(L$, InStr(L$, "ENCODING=QUOTED-PRINTABLE:") + 26)
                 I = 1
@@ -45,12 +56,12 @@ Do Until FileBufferOffset = Len(FileBuffer)
                         End If
                         I = I + 1
                     Else
-                        Contacts(NewContactID).Name = Contacts(NewContactID).Name + Chr$(Val("&H" + Mid$(K$, I, 2)))
+                        Contacts(TotalContacts).Name = Contacts(TotalContacts).Name + Chr$(Val("&H" + Mid$(K$, I, 2)))
                         I = I + 2
                     End If
                 Loop
             Else
-                Contacts(NewContactID).Name = OneSpace$(Mid$(L$, 4))
+                Contacts(TotalContacts).Name = OneSpace$(Mid$(L$, 4))
             End If
         Case "TEL":
             If InStr(L$, "CUSTOM") Then
@@ -58,12 +69,12 @@ Do Until FileBufferOffset = Len(FileBuffer)
                     L2$ = GetNextLine$
                     L$ = L$ + L2$
                 End If
-                Contacts(NewContactID).Telephone = Contacts(NewContactID).Telephone + "Custom:" + OneSpace$(Mid$(L$, InStr(L$, ":") + 1)) + " "
+                Contacts(TotalContacts).Telephone = Contacts(TotalContacts).Telephone + "Custom:" + OneSpace$(Mid$(L$, InStr(L$, ":") + 1)) + " "
             ElseIf Left$(L$, 6) = "TEL;X-" Then
                 __F1~& = InStr(7, L$, ";")
-                Contacts(NewContactID).Telephone = Contacts(NewContactID).Telephone + "Custom(" + Mid$(L$, 7, _IIf(__F1~&, __F1~& - 7, InStr(L$, ":") - 7)) + "):" + OneSpace$(Mid$(L$, _InStrRev(L$, ":") + 1)) + " "
+                Contacts(TotalContacts).Telephone = Contacts(TotalContacts).Telephone + "Custom(" + Mid$(L$, 7, _IIf(__F1~&, __F1~& - 7, InStr(L$, ":") - 7)) + "):" + OneSpace$(Mid$(L$, _InStrRev(L$, ":") + 1)) + " "
             Else
-                Contacts(NewContactID).Telephone = Contacts(NewContactID).Telephone + StartCapital$(Mid$(L$, 5, InStr(L$, ":") - 4)) + OneSpace$(Mid$(L$, InStr(L$, ":") + 1)) + " "
+                Contacts(TotalContacts).Telephone = Contacts(TotalContacts).Telephone + StartCapital$(Mid$(L$, 5, InStr(L$, ":") - 4)) + OneSpace$(Mid$(L$, InStr(L$, ":") + 1)) + " "
             End If
         Case "EMAIL": If InStr(L$, "ENCODING") Then
                 K$ = Mid$(L$, InStr(L$, "ENCODING=QUOTED-PRINTABLE:") + 26)
@@ -76,29 +87,106 @@ Do Until FileBufferOffset = Len(FileBuffer)
                         End If
                         I = I + 1
                     Else
-                        Contacts(NewContactID).Name = Contacts(NewContactID).Name + Chr$(Val("&H" + Mid$(K$, I, 2)))
+                        Contacts(TotalContacts).Name = Contacts(TotalContacts).Name + Chr$(Val("&H" + Mid$(K$, I, 2)))
                         I = I + 2
                     End If
                 Loop
             Else
-                Contacts(NewContactID).Email = Mid$(L$, 7)
+                Contacts(TotalContacts).Email = Mid$(L$, 7)
             End If
-        Case "PHOTO"
+        Case "PHOTO": Contacts(TotalContacts).Photo = Mid$(L$, InStr(L$, "JPEG:") + 5)
+            Do
+                L$ = GetNextLine$
+                If L$ = "" Then Exit Do
+                Contacts(TotalContacts).Photo = Contacts(TotalContacts).Photo + Mid$(L$, 2)
+            Loop
+            Contacts(TotalContacts).Photo = _Base64Decode$(Contacts(TotalContacts).Photo)
+            Contacts(TotalContacts).PhotoHandle = _LoadImage(Contacts(TotalContacts).Photo, 32, "MEMORY")
         Case "VERSION", "N", "END"
         Case Else
     End Select
+    If (FileBufferOffset And 255) = 0 Then ProgressDialogBox "Parsing Contacts", Int(100 * FileBufferOffset / Len(FileBuffer))
 Loop
-Open Command$ + ".txt" For Output As #2
 Close
-Print "Total Contacts: "; _ToStr$(NewContactID)
-Open Command$ + ".txt" For Binary As #1
-For I = 1 To NewContactID
-    O "Name: " + Contacts(I).Name
-    If Len(Contacts(I).Telephone) Then O "Telephone: " + Contacts(I).Telephone
-    If Len(Contacts(I).Email) Then O "Email: " + Contacts(I).Email
-    O ""
-Next I
+EmptySearchResult$ = String$(TotalContacts * 4, 0)
+For __I& = 1 To TotalContacts
+    Mid$(EmptySearchResult$, __I& * 4 - 3, 4) = MKL$(__I&)
+Next __I&
+Do
+    _Limit 60
+    If _Resize Then
+        __W& = _ResizeWidth: __H& = _ResizeHeight
+        If __W& > 0 And __H& > 0 Then
+            tmpScreen& = MainScreen&: MainScreen& = _NewImage(__W&, __H&, 32)
+            Screen MainScreen&: _FreeImage tmpScreen&
+            Color &HFF000000, -1
+            _Font Font
+        End If
+    End If
+    Cls , -1
+    While _MouseInput: ScrollOffset& = _Clamp(1, ScrollOffset& + _MouseWheel, TotalContacts): Wend
+    __Y& = 20
+    If _MouseButton(1) And _MouseY < 20 Then Export
+    _PrintString ((_Width - _PrintWidth("Export")) / 2, 0), "Export"
+    Line (0, 17)-(_Width - 1, 20), &HFFAFAFAF, BF
+    TmpImage = 0
+    LSearch$ = LCase$(Search$)
+    For __J& = _Max(1, ScrollOffset&) To TotalContacts
+        __I& = CVL(Mid$(EmptySearchResult$, __J& * 4 - 3, 4))
+        If InStr(LCase$(Contacts(__I&).Name), LSearch$) = 0 And InStr(LCase$(Contacts(__I&).Telephone), LSearch$) = 0 And InStr(LCase$(Contacts(__I&).Email), LSearch$) = 0 Then _Continue
+        __Y& = __Y& + 1
+        __SY& = __Y&
+        _PrintString (96, __Y&), Contacts(__I&).Name
+        __Y& = __Y& + _FontHeight
+        _Font SmallFont
+        If Len(Contacts(__I&).Telephone) Then
+            _PrintString (96, __Y&), Contacts(__I&).Telephone
+            __Y& = __Y& + _FontHeight
+        End If
+        If Len(Contacts(__I&).Email) Then
+            _PrintString (96, __Y&), Contacts(__I&).Email
+            __Y& = __Y& + _FontHeight
+        End If
+        Line (4, __Y&)-(_Width - 5, __Y& + 3), &HFF7F7F7F, BF
+        __EY& = __Y&
+        If Contacts(__I&).PhotoHandle < -1 Then
+            _PutImage (0, __SY&)-(__EY& - __SY& + 1, __EY&), Contacts(__I&).PhotoHandle
+            If MouseInBox(0, __SY&, __EY& - __SY& + 1, __EY&) Then
+                Scale! = _Min(_Width(MainScreen) / _Width(Contacts(__I&).PhotoHandle), _Height(MainScreen) / _Height(Contacts(__I&).PhotoHandle)) / 2
+                X% = (_Width(MainScreen) - _Width(Contacts(__I&).PhotoHandle) * Scale!) / 2: Y% = (_Height(MainScreen) - _Height(Contacts(__I&).PhotoHandle) * Scale!) / 2
+                X2% = (_Width(MainScreen) + _Width(Contacts(__I&).PhotoHandle) * Scale!) / 2: Y2% = (_Height(MainScreen) + _Height(Contacts(__I&).PhotoHandle) * Scale!) / 2
+                TmpImage = Contacts(__I&).PhotoHandle
+            End If
+        End If
+        __Y& = __Y& + 5
+        _Font Font
+        If __Y& > _Height Then Exit For
+    Next __J&
+    If TmpImage < -1 Then _PutImage (X%, Y%)-(X2%, Y2%), TmpImage
+    __K& = _KeyHit
+    Select Case __K&
+        Case 8: Search$ = Left$(Search$, Len(Search$) - 1)
+            ScrollOffset& = 1
+        Case 32 To 126: Search$ = Search$ + Chr$(__K&)
+            ScrollOffset& = 1
+    End Select
+    Cursor$ = _IIf(Timer(0.1) - Int(Timer(0.1)) >= 0.5, "_", " ")
+    _PrintString (_Width - _Max(_PrintWidth(Search$ + Cursor$), 64), 0), Search$ + Cursor$
+    _Display
+Loop Until Inp(&H60) = 1
 System
+Sub Export
+    Open Command$ + ".txt" For Output As #2
+    Close
+    Open Command$ + ".txt" For Binary As #1
+    For I = 1 To TotalContacts
+        O "Name: " + Contacts(I).Name
+        If Len(Contacts(I).Telephone) Then O "Telephone: " + Contacts(I).Telephone
+        If Len(Contacts(I).Email) Then O "Email: " + Contacts(I).Email
+        O ""
+    Next I
+    Shell _DontWait "notepad " + Command$ + ".txt"
+End Sub
 Function OneSpace$ (__I$) Static
     __L = 0
     __T$ = String$(Len(__I$), 0)
@@ -118,7 +206,7 @@ Sub O (T$)
     __T$ = T$ + Chr$(10)
     Put #1, , __T$
 End Sub
-Function GetNextLine$ () Static
+Function GetNextLine$ () Static ' Ultra Fast File Reader
     __I~& = InStr(FileBufferOffset, FileBuffer, MKI$(&H0A0D))
     If __I~& Then
         GetNextLine$ = Mid$(FileBuffer, FileBufferOffset, __I~& - FileBufferOffset)
@@ -127,4 +215,19 @@ Function GetNextLine$ () Static
         GetNextLine$ = Mid$(FileBuffer, FileBufferOffset)
         FileBufferOffset = Len(FileBuffer)
     End If
+End Function
+Sub ProgressDialogBox (Text$, Progress%%)
+    dX = _PrintWidth(Text$)
+    X = _Width / 2 - dX / 2
+    Y = _Height / 2 - _FontHeight / 2
+    Cls , -1
+    Color &HFF000000
+    Line (X - 8, Y - _FontHeight / 2)-(X + dX + 8, Y + _FontHeight * 1.5), &HFFC0C0C0, BF
+    Line (X - 8, Y - _FontHeight / 2)-(X + dX + 8, Y + _FontHeight * 1.5), &HFF000000, B
+    _PrintString (X, Y), Text$
+    Line (X, Y + _FontHeight)-(X + (Progress%% / 100) * dX, Y + _FontHeight + 1), &HFF000000, BF
+    _Display
+End Sub
+Function MouseInBox (X1, Y1, X2, Y2)
+    MouseInBox = X1 <= _MouseX And _MouseX <= X2 And Y1 <= _MouseY And _MouseY <= Y2
 End Function
