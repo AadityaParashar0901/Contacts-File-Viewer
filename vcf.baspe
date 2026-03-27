@@ -188,6 +188,8 @@ Do
     End Select
     Cursor$ = _IIf(Timer(0.1) - Int(Timer(0.1)) >= 0.5, "_", " ")
     _PrintString (_Width - _Max(_PrintWidth(Search$ + Cursor$), 64), 0), Search$ + Cursor$
+    H = (_Height - _FontHeight) * ScrollOffset& / _ShR(Len(SearchResult$), 2)
+    Line (_Width - 5, _FontHeight + H - 8)-(_Width - 1, _FontHeight + H + 7), &HFF000000, BF
     _Display
 Loop Until Inp(&H60) = 1
 System
